@@ -44,6 +44,7 @@ class CatalogRequest(BirthData):
     start_number: int = 1
     count: int = 50
     name_starts_with: Optional[str] = None
+    named_only: bool = True  # skip provisional designations like '2019 FG19'
 
 
 def get_sign_degree(lon):
@@ -108,6 +109,8 @@ def catalog(data: CatalogRequest):
     next_start = None
     for num, name in ephe.iter_names():
         if num < data.start_number or not name.lower().startswith(prefix):
+            continue
+        if data.named_only and any(c.isdigit() for c in name):
             continue
         if len(picked) == count:
             next_start = num
