@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Find an asteroid in your birth chart</title>
+<style>
+ body{font-family:system-ui,sans-serif;background:#14112b;color:#eee;margin:0;padding:24px}
+ main{max-width:520px;margin:auto}
+ h1{font-size:1.4rem}
+ label{display:block;margin-top:14px;font-size:.9rem;color:#bbb}
+ input,select,button{width:100%;box-sizing:border-box;padding:10px;margin-top:4px;border-radius:6px;border:1px solid #444;background:#1f1b3d;color:#fff;font-size:1rem}
+ .row{display:flex;gap:10px}.row>div{flex:1}
+ button{background:#7c5cff;border:0;margin-top:20px;cursor:pointer}
+ #out{margin-top:24px;padding:16px;background:#1f1b3d;border-radius:8px;display:none}
+ #out b{font-size:1.2rem}.err{color:#ff8080}.hint{font-size:.8rem;color:#999}
+</style></head><body><main>
+<h1>Find an asteroid in your birth chart</h1>
+<form id="f">
+ <label>Asteroid (type to search A to Z)
+  <input id="ast" list="asts" placeholder="Loading asteroids..." autocomplete="off" required></label>
+ <datalist id="asts"></datalist>
+ <label>Birth date <input type="date" id="date" required min="1500-01-01" max="2099-12-31"></label>
+ <label>Birth time (local, 24h) <input type="time" id="time" value="12:00" required></label>
+ <div class="row">
+  <div><label>Latitude <input id="lat" type="number" step="any" min="-90" max="90" required placeholder="40.71"></label></div>
+  <div><label>Longitude <input id="lon" type="number" step="any" min="-180" max="180" required placeholder="-74.01"></label></div>
+ </div>
+ <label>UTC offset at birth (hours, e.g. -5, 0, 5.5) <input id="tz" type="number" step="any" min="-14" max="14" required value="0"></label>
+ <p class="hint">North and east are positive. If the birth time is unknown, use 12:00.</p>
+ <button>Find it</button>
+</form>
+<div id="out"></div>
+<script>
+const byLabel={};
+fetch('/asteroids/named').then(r=>r.json()).then(d=>{
+  const list=d.asteroids.slice().sort((a,b)=>a.name.localeCompare(b.name));
+  const dl=document.getElementById('asts');
+  for(const a of list){const l=`${a.name} (${a.number})`;byLabel[l]=a.number;
+    const o=document.createElement('option');o.value=l;dl.appendChild(o);}
+  document.getElementById('ast').placeholder=`Search ${list.length.toLocaleString()} named asteroids`;
+});
+document.getElementById('f').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const out=document.getElementById('out');out.style.display='block';
+  const num=byLabel[document.getElementById('ast').value];
+  if(!num){out.innerHTML='<span class="err">Pick an asteroid from the list.</span>';return;}
+  const [y,m,d]=document.getElementById('date').value.split('-').map(Number);
+  const [h,mi]=document.getElementById('time').value.split(':').map(Number);
+  out.textContent='Calculating...';
+  const r=await fetch('/asteroid/position',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({number:num,year:y,month:m,day:d,hour:h,minute:mi,
+      lat:+document.getElementById('lat').value,lon:+document.getElementById('lon').value,
+      tz_offset_minutes:Math.round(+document.getElementById('tz').value*60)})});
+  const j=await r.json();
+  out.innerHTML=r.ok?`<b>${j.name}</b> (#${j.number})<br>${j.degree}&deg; ${j.sign}<br>House ${j.house}<br><span class="hint">Ecliptic longitude ${j.longitude}&deg;</span>`
+    :`<span class="err">${typeof j.detail==='string'?j.detail:'Check your inputs.'}</span>`;
+});
+</script></main></body></html>
