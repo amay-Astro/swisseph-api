@@ -3,6 +3,8 @@ from pydantic import BaseModel
 import swisseph as swe
 
 import ephe
+from concurrent.futures import ThreadPoolExecutor
+from typing import Optional
 
 app = FastAPI()
 
@@ -10,6 +12,7 @@ app = FastAPI()
 @app.on_event("startup")
 def download_ephemeris():
     ephe.setup(v for v in ASTEROIDS.values() if v != 1181)
+    ephe.ensure_names()
 
 ASTEROIDS = {
     "Ceres": 1, "Pallas": 2, "Juno": 3, "Vesta": 4, "Astraea": 5,
@@ -36,6 +39,12 @@ class BirthData(BaseModel):
     lat: float
     lon: float
     tz_offset_minutes: int
+
+class CatalogRequest(BirthData):
+    start_number: int = 1
+    count: int = 50
+    name_starts_with: Optional[str] = None
+
 
 def get_sign_degree(lon):
     sign_idx = int(lon / 30)
@@ -86,3 +95,44 @@ def calc_asteroids(data: BirthData):
             print(f"{name} ({asteroid_id}) failed: {e}", flush=True)
     results.sort(key=lambda x: x["name"])
     return {"asteroids": results}
+
+
+@app.post("/asteroids/catalog")
+def catalog(data: CatalogRequest):
+    """Numbered asteroids in number order (Ceres = 1 first), starting at
+    start_number. name_starts_with keeps only names with that prefix
+    (alphabetical browsing). Page with next_start_number."""
+    count = max(1, min(data.count, 200))
+    prefix = (data.name_starts_with or "").lower()
+    picked = []
+    next_start = None
+    for num, name in ephe.iter_names():
+        if num < data.start_number or not name.lower().startswith(prefix):
+            continue
+        if len(picked) == count:
+            next_start = num
+            break
+        picked.append((num, name))
+
+    ephe.use_path()
+    ut_hour = data.hour + data.minute/60 - data.tz_offset_minutes/60
+    jd = swe.julday(data.year, data.month, data.day, ut_hour)
+    cusps, _ = swe.houses(jd, data.lat, data.lon, b'P')
+    cusps = list(cusps)
+
+    def one(item):
+        num, name = item
+        try:
+            if not ephe.ensure_asteroid(num):
+                return {"number": num, "name": name, "error": "ephemeris file unavailable"}
+            ephe.use_path()
+            pos, _ = swe.calc_ut(jd, swe.AST_OFFSET + num)
+            sign, degree = get_sign_degree(pos[0])
+            return {"number": num, "name": name, "longitude": round(pos[0], 4),
+                    "sign": sign, "degree": degree, "house": get_house(pos[0], cusps)}
+        except Exception as e:
+            return {"number": num, "name": name, "error": str(e)}
+
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(one, picked))
+    return {"asteroids": results, "next_start_number": next_start}

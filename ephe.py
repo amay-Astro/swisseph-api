@@ -57,3 +57,21 @@ def setup(numbers=()):
         _fetch(CORE_URL + name, os.path.join(EPHE_DIR, name))
     for n in numbers:
         ensure_asteroid(n)
+
+
+NAMES_FILE = os.path.join(EPHE_DIR, "seasnam.txt")
+
+
+def ensure_names():
+    """Number-to-name list of all named numbered asteroids (about 16 MB)."""
+    with _lock:
+        return _fetch(CORE_URL + "seasnam.txt", NAMES_FILE)
+
+
+def iter_names():
+    """Yield (number, name) in number order, streaming the file."""
+    with open(NAMES_FILE, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            num, _, name = line.strip().partition(" ")
+            if num.isdigit() and name.strip():
+                yield int(num), name.strip()
