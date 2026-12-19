@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from pydantic import BaseModel
 import swisseph as swe
 
@@ -139,3 +139,17 @@ def catalog(data: CatalogRequest):
     with ThreadPoolExecutor(8) as pool:
         results = list(pool.map(one, picked))
     return {"asteroids": results, "next_start_number": next_start}
+
+
+@app.get("/asteroids/named")
+def named_asteroids(format: str = "json"):
+    """All named numbered asteroids (number and name), no date needed.
+    Add ?format=csv for a downloadable file."""
+    ephe.ensure_names()
+    rows = [(n, name) for n, name in ephe.iter_names()
+            if not any(c.isdigit() for c in name)]
+    if format == "csv":
+        body = "number,name\n" + "\n".join(f"{n},{name}" for n, name in rows) + "\n"
+        return Response(body, media_type="text/csv",
+                        headers={"Content-Disposition": "attachment; filename=named_asteroids.csv"})
+    return {"count": len(rows), "asteroids": [{"number": n, "name": name} for n, name in rows]}
