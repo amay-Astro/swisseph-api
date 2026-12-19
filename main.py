@@ -1,4 +1,6 @@
-from fastapi import FastAPI, Response
+import os
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import swisseph as swe
 
@@ -153,3 +155,34 @@ def named_asteroids(format: str = "json"):
         return Response(body, media_type="text/csv",
                         headers={"Content-Disposition": "attachment; filename=named_asteroids.csv"})
     return {"count": len(rows), "asteroids": [{"number": n, "name": name} for n, name in rows]}
+
+
+class FindRequest(BirthData):
+    number: int
+
+
+@app.post("/asteroid/position")
+def asteroid_position(data: FindRequest):
+    """Where one named asteroid was at the moment of birth."""
+    names = {n: nm for n, nm in ephe.iter_names()}
+    if data.number not in names:
+        raise HTTPException(404, "Unknown asteroid number")
+    if not ephe.ensure_asteroid(data.number):
+        raise HTTPException(503, "Ephemeris file for this asteroid is unavailable")
+    ephe.use_path()
+    ut_hour = data.hour + data.minute/60 - data.tz_offset_minutes/60
+    jd = swe.julday(data.year, data.month, data.day, ut_hour)
+    try:
+        cusps, _ = swe.houses(jd, data.lat, data.lon, b'P')
+        pos, _ = swe.calc_ut(jd, swe.AST_OFFSET + data.number)
+    except Exception as e:
+        raise HTTPException(400, f"Cannot calculate (dates must be 1500-2099): {e}")
+    sign, degree = get_sign_degree(pos[0])
+    return {"number": data.number, "name": names[data.number],
+            "longitude": round(pos[0], 4), "sign": sign, "degree": degree,
+            "house": get_house(pos[0], list(cusps))}
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(os.path.join(os.path.dirname(__file__), "index.html"))
