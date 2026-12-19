@@ -1,4 +1,4 @@
-rom fastapi import FastAPI
+from fastapi import FastAPI
 from pydantic import BaseModel
 import swisseph as swe
 
@@ -79,9 +79,3 @@ def calc_asteroids(data: BirthData):
             pass
     results.sort(key=lambda x: x["name"])
     return {"asteroids": results}
-Copy everything from from fastapi all the way down to the last } — then scroll to the bottom of the GitHub page and click the green "Commit changes" button! 🪐
-
-Completed in 12s
-
-
-
