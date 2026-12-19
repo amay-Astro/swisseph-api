@@ -2,7 +2,14 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 import swisseph as swe
 
+import ephe
+
 app = FastAPI()
+
+
+@app.on_event("startup")
+def download_ephemeris():
+    ephe.setup(v for v in ASTEROIDS.values() if v != 1181)
 
 ASTEROIDS = {
     "Ceres": 1, "Pallas": 2, "Juno": 3, "Vesta": 4, "Astraea": 5,
@@ -54,6 +61,7 @@ def health():
 @app.post("/asteroids")
 def calc_asteroids(data: BirthData):
     ut_hour = data.hour + data.minute/60 - data.tz_offset_minutes/60
+    ephe.use_path()
     jd = swe.julday(data.year, data.month, data.day, ut_hour)
     cusps, ascmc = swe.houses(jd, data.lat, data.lon, b'P')
     results = []
@@ -61,9 +69,8 @@ def calc_asteroids(data: BirthData):
         try:
             if asteroid_id == 1181:
                 pos, _ = swe.calc_ut(jd, swe.MEAN_APOG)
-            elif asteroid_id >= 10000:
-                pos, _ = swe.calc_ut(jd, asteroid_id)
             else:
+                ephe.ensure_asteroid(asteroid_id)
                 pos, _ = swe.calc_ut(jd, swe.AST_OFFSET + asteroid_id)
             lon = pos[0]
             sign, degree = get_sign_degree(lon)
@@ -75,7 +82,7 @@ def calc_asteroids(data: BirthData):
                 "degree": degree,
                 "house": house
             })
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"{name} ({asteroid_id}) failed: {e}", flush=True)
     results.sort(key=lambda x: x["name"])
     return {"asteroids": results}
